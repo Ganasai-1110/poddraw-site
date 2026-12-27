@@ -1,0 +1,45 @@
+name: Weekly show catalog
+
+# 每週一從 Podcast Index 公開資料重建 PodDraw 的節目目錄，放到 GitHub Pages：
+# https://ganasai-1110.github.io/poddraw-site/catalog/catalog.json
+# App 每天最多檢查一次，有新版就自動換上，不用發新版 App。
+on:
+  schedule:
+    - cron: "17 19 * * 0"   # 每週一 03:17（台北時間）
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pages: write
+
+concurrency:
+  group: catalog
+  cancel-in-progress: false
+
+jobs:
+  catalog:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Free disk space
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android/sdk /opt/ghc || true
+      - name: Build catalog
+        run: python3 tools/build_catalog.py --out catalog/catalog.json.new
+      - name: Check catalog
+        run: python3 tools/check_catalog.py catalog/catalog.json.new && mv catalog/catalog.json.new catalog/catalog.json
+      - name: Commit and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add catalog/catalog.json
+          if git diff --cached --quiet; then echo "no change"; exit 0; fi
+          git commit -m "Update show catalog"
+          git push
+          # 用 Actions 的 token 推送不一定會觸發 Pages，這裡主動要求重新發布一次
+          gh api -X POST "repos/${GITHUB_REPOSITORY}/pages/builds" || true
